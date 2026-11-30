@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,6 +45,9 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
 
   final stt.SpeechToText _speech = stt.SpeechToText();
   final FlutterTts _tts = FlutterTts();
+  final ImagePicker _imagePicker = ImagePicker();
+  XFile? _selectedImage;
+  String _mode = 'general';
   bool _listening = false;
   bool _thinking = false;
   bool _wakeMode = false;
@@ -286,8 +291,83 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
     return true;
   }
 
+
+  Future<void> _pickImage() async {
+    try {
+      final image = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 75,
+        maxWidth: 1600,
+      );
+      if (image != null && mounted) {
+        setState(() {
+          _selectedImage = image;
+          _mode = 'image';
+          _recognizedText = 'ছবি নির্বাচন করা হয়েছে। ছবিটি সম্পর্কে প্রশ্ন লিখুন বা বলুন।';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ছবি নির্বাচন করা যায়নি। আবার চেষ্টা করুন।')),
+        );
+      }
+    }
+  }
+
+  Future<void> _askWithImage(String message) async {
+    final image = _selectedImage;
+    if (image == null || _thinking) return;
+    setState(() {
+      _thinking = true;
+      _answer = 'ছবি বিশ্লেষণ করা হচ্ছে...';
+    });
+    try {
+      final bytes = await image.readAsBytes();
+      final base64Image = base64Encode(bytes);
+      final extension = image.name.toLowerCase().split('.').last;
+      final mime = extension == 'png' ? 'image/png' : 'image/jpeg';
+      final response = await http.post(
+        Uri.parse('https://meyas-ai-voice.onrender.com/vision'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'message': message.isEmpty ? 'এই ছবিটি বিশ্লেষণ করুন।' : message,
+          'image': 'data:$mime;base64,$base64Image',
+        }),
+      ).timeout(const Duration(seconds: 90));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode != 200) {
+        throw Exception(data['error'] ?? 'Image analysis failed');
+      }
+      final answer = (data['answer'] ?? '').toString();
+      if (answer.isEmpty) throw Exception('No answer');
+      _conversationHistory.add({'role': 'user', 'content': '[ছবি] $message'});
+      _conversationHistory.add({'role': 'assistant', 'content': answer});
+      if (_conversationHistory.length > 12) {
+        _conversationHistory = _conversationHistory.sublist(_conversationHistory.length - 12);
+      }
+      await _saveMemory();
+      if (!mounted) return;
+      setState(() {
+        _answer = answer;
+        _selectedImage = null;
+        _mode = 'general';
+      });
+      await _tts.setLanguage(_language == 'bn_BD' ? 'bn-BD' : 'en-US');
+      await _tts.speak(answer);
+    } catch (_) {
+      if (mounted) setState(() => _answer = 'ছবি বিশ্লেষণ করা যায়নি। ইন্টারনেট, সার্ভার ও ছবির সাইজ পরীক্ষা করুন।');
+    } finally {
+      if (mounted) setState(() => _thinking = false);
+    }
+  }
+
   Future<void> _askMeya(String message) async {
     if (!mounted) return;
+    if (_selectedImage != null) {
+      await _askWithImage(message);
+      return;
+    }
     if (await _handleOfflineCommand(message)) return;
     setState(() {
       _thinking = true;
@@ -302,6 +382,7 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
             body: jsonEncode({
               'message': message,
               'history': _conversationHistory,
+              'mode': _mode,
             }),
           )
           .timeout(const Duration(seconds: 60));
@@ -375,7 +456,58 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
                 'Your Personal Voice Assistant',
                 style: TextStyle(color: Colors.white70, fontSize: 16),
               ),
-              const SizedBox(height: 42),
+
+              const SizedBox(height: 20),
+              DropdownButtonFormField<String>(
+                value: _mode,
+                decoration: const InputDecoration(
+                  labelText: 'MEYA শেখার মোড',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'general', child: Text('সাধারণ AI Assistant')),
+                  DropdownMenuItem(value: 'math', child: Text('গণিত শিক্ষক')),
+                  DropdownMenuItem(value: 'study', child: Text('পড়াশোনার শিক্ষক')),
+                  DropdownMenuItem(value: 'image', child: Text('ছবি বিশ্লেষণ ও সম্পাদনার পরামর্শ')),
+                ],
+                onChanged: _thinking ? null : (value) {
+                  if (value != null) setState(() => _mode = value);
+                },
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _thinking ? null : _pickImage,
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: const Text('ছবি নির্বাচন'),
+                    ),
+                  ),
+                  if (_selectedImage != null) ...[
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: 'ছবি বাদ দিন',
+                      onPressed: () => setState(() => _selectedImage = null),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ],
+              ),
+              if (_selectedImage != null) ...[
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.file(
+                    File(_selectedImage!.path),
+                    height: 150,
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 22),
+
               AnimatedContainer(
                 duration: const Duration(milliseconds: 250),
                 width: _listening ? 190 : 170,
