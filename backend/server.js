@@ -36,13 +36,35 @@ app.post("/chat", async (req, res) => {
       baseURL: "https://api.groq.com/openai/v1"
     });
 
+    const history = Array.isArray(req.body?.history)
+      ? req.body.history
+          .filter((item) =>
+            item &&
+            (item.role === "user" || item.role === "assistant") &&
+            typeof item.content === "string" &&
+            item.content.trim().length > 0
+          )
+          .slice(-12)
+          .map((item) => ({
+            role: item.role,
+            content: item.content.trim().slice(0, 2000)
+          }))
+      : [];
+
     const response = await client.chat.completions.create({
       model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
       messages: [
         {
           role: "system",
-          content: "You are MEYA'S AI, a helpful voice assistant. Reply clearly and briefly. Reply in Bengali when the user speaks Bengali, and in English when the user speaks English."
+          content: `You are MEYA'S AI, a capable bilingual personal voice assistant.
+Understand the user's intent before answering. Give accurate, practical, step-by-step help.
+Reply in natural Bengali when the user writes or speaks Bengali; reply in English when they use English.
+Use the conversation history to understand references such as "এটা", "আগের কথা", and follow-up questions.
+Never claim to have performed an action on the phone unless the app actually supports and confirms it.
+If you are unsure or lack current information, say so clearly. Keep voice replies concise unless detail is requested.
+The user may ask about construction, learning, technology, daily tasks, and general knowledge.`
         },
+        ...history,
         { role: "user", content: message }
       ]
     });
