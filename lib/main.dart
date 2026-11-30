@@ -57,6 +57,7 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
   String _answer = '';
   String _language = 'bn_BD';
   List<Map<String, String>> _conversationHistory = [];
+  List<String> _notes = [];
 
   @override
   void dispose() {
@@ -70,6 +71,7 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
   void initState() {
     super.initState();
     _loadMemory();
+    _loadNotes();
   }
 
   Future<void> _loadMemory() async {
@@ -90,6 +92,85 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
     } catch (_) {
       await prefs.remove('meya_conversation_memory');
     }
+  }
+
+  Future<void> _loadNotes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('meya_notes') ?? [];
+    if (!mounted) return;
+    setState(() => _notes = saved);
+  }
+
+  Future<void> _saveNotes() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('meya_notes', _notes);
+  }
+
+  Future<void> _openNotes() async {
+    final controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refreshDialog) => AlertDialog(
+          title: const Text('MEYA নোট'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: controller,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    hintText: 'নতুন নোট লিখুন',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: _notes.isEmpty
+                      ? const Text('এখনো কোনো নোট নেই।')
+                      : ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: _notes.length,
+                          itemBuilder: (context, index) => ListTile(
+                            dense: true,
+                            title: Text(_notes[index]),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () async {
+                                setState(() => _notes.removeAt(index));
+                                await _saveNotes();
+                                refreshDialog(() {});
+                              },
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('বন্ধ'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final note = controller.text.trim();
+                if (note.isEmpty) return;
+                setState(() => _notes.insert(0, note));
+                await _saveNotes();
+                controller.clear();
+                refreshDialog(() {});
+              },
+              child: const Text('নোট সংরক্ষণ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
   }
 
   Future<void> _saveMemory() async {
@@ -448,6 +529,11 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
         title: const Text("MEYA'S AI"),
         centerTitle: true,
         actions: [
+          IconButton(
+            tooltip: 'নোট',
+            onPressed: _thinking ? null : _openNotes,
+            icon: const Icon(Icons.note_alt_outlined),
+          ),
           IconButton(
             tooltip: 'স্মৃতি মুছুন',
             onPressed: _thinking ? null : _clearMemory,
