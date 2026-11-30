@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 void main() {
@@ -49,6 +50,51 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
   String _recognizedText = 'মাইক্রোফোনে চাপ দিয়ে কথা বলুন';
   String _answer = '';
   String _language = 'bn_BD';
+  List<Map<String, String>> _conversationHistory = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMemory();
+  }
+
+  Future<void> _loadMemory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString('meya_conversation_memory');
+    if (saved == null || saved.isEmpty) return;
+    try {
+      final decoded = jsonDecode(saved) as List<dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _conversationHistory = decoded
+            .whereType<Map>()
+            .map((item) => Map<String, String>.from(item))
+            .toList()
+            .take(12)
+            .toList();
+      });
+    } catch (_) {
+      await prefs.remove('meya_conversation_memory');
+    }
+  }
+
+  Future<void> _saveMemory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'meya_conversation_memory',
+      jsonEncode(_conversationHistory.take(12).toList()),
+    );
+  }
+
+  Future<void> _clearMemory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('meya_conversation_memory');
+    if (!mounted) return;
+    setState(() => _conversationHistory.clear());
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('MEYA-এর কথোপকথনের স্মৃতি মুছে দেওয়া হয়েছে')),
+    );
+  }
 
   Future<void> _startListening() async {
     if (_thinking) return;
@@ -253,7 +299,10 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
           .post(
             Uri.parse(_apiUrl),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'message': message}),
+            body: jsonEncode({
+              'message': message,
+              'history': _conversationHistory,
+            }),
           )
           .timeout(const Duration(seconds: 60));
 
@@ -265,6 +314,13 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
       final answer = (data['answer'] ?? '').toString();
       if (answer.isEmpty) throw Exception('উত্তর পাওয়া যায়নি');
 
+      if (!mounted) return;
+      _conversationHistory.add({'role': 'user', 'content': message});
+      _conversationHistory.add({'role': 'assistant', 'content': answer});
+      if (_conversationHistory.length > 12) {
+        _conversationHistory = _conversationHistory.sublist(_conversationHistory.length - 12);
+      }
+      await _saveMemory();
       if (!mounted) return;
       setState(() => _answer = answer);
       await _tts.setLanguage(_language == 'bn_BD' ? 'bn-BD' : 'en-US');
@@ -294,6 +350,11 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
         title: const Text("MEYA'S AI"),
         centerTitle: true,
         actions: [
+          IconButton(
+            tooltip: 'স্মৃতি মুছুন',
+            onPressed: _thinking ? null : _clearMemory,
+            icon: const Icon(Icons.delete_outline),
+          ),
           PopupMenuButton<String>(
             onSelected: (value) => setState(() => _language = value),
             itemBuilder: (context) => const [
