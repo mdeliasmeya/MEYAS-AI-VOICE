@@ -44,6 +44,8 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
   final FlutterTts _tts = FlutterTts();
   bool _listening = false;
   bool _thinking = false;
+  bool _wakeMode = false;
+  bool _wakeTriggered = false;
   String _recognizedText = 'মাইক্রোফোনে চাপ দিয়ে কথা বলুন';
   String _answer = '';
   String _language = 'bn_BD';
@@ -89,6 +91,118 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
   Future<void> _stopListening() async {
     await _speech.stop();
     if (mounted) setState(() => _listening = false);
+  }
+
+  Future<void> _toggleWakeWord() async {
+    if (_wakeMode) {
+      setState(() {
+        _wakeMode = false;
+        _wakeTriggered = false;
+        _listening = false;
+        _recognizedText = 'Wake word বন্ধ করা হয়েছে';
+      });
+      await _speech.stop();
+      return;
+    }
+
+    setState(() {
+      _wakeMode = true;
+      _wakeTriggered = false;
+      _recognizedText = '“Hey MEYA” বলুন';
+      _answer = '';
+    });
+    await _startWakeWordListening();
+  }
+
+  Future<void> _startWakeWordListening() async {
+    if (!_wakeMode || _wakeTriggered || !mounted) return;
+
+    final available = await _speech.initialize(
+      onStatus: (status) {
+        if ((status == 'done' || status == 'notListening') &&
+            _wakeMode &&
+            !_wakeTriggered &&
+            mounted) {
+          Future.delayed(const Duration(milliseconds: 700), () {
+            if (_wakeMode && !_wakeTriggered && mounted) {
+              _startWakeWordListening();
+            }
+          });
+        }
+      },
+      onError: (_) {
+        if (mounted && _wakeMode) {
+          setState(() => _recognizedText = 'মাইক্রোফোন/স্পিচ অনুমতি পরীক্ষা করুন');
+        }
+      },
+    );
+
+    if (!available || !_wakeMode || !mounted) return;
+
+    setState(() => _listening = true);
+    await _speech.listen(
+      localeId: 'en_US',
+      listenFor: const Duration(seconds: 30),
+      pauseFor: const Duration(seconds: 3),
+      onResult: (result) async {
+        if (!mounted || !_wakeMode || _wakeTriggered) return;
+        final heard = result.recognizedWords.trim();
+        setState(() => _recognizedText = heard);
+        final lower = heard.toLowerCase();
+        const wakePhrases = [
+          'hey meya', 'hey mia', 'hey maya', 'hey mea',
+          'হেই মেয়া', 'হে মেয়া', 'এই মেয়া'
+        ];
+        final matched = wakePhrases.firstWhere(
+          (phrase) => lower.contains(phrase.toLowerCase()),
+          orElse: () => '',
+        );
+
+        if (matched.isNotEmpty) {
+          _wakeTriggered = true;
+          await _speech.stop();
+          if (!mounted) return;
+          final command = heard
+              .replaceFirst(
+                RegExp(RegExp.escape(matched), caseSensitive: false),
+                '',
+              )
+              .replaceAll(',', '')
+              .trim();
+          setState(() {
+            _listening = false;
+            _recognizedText = command.isEmpty
+                ? 'জি, বলুন। আমি শুনছি...'
+                : command;
+          });
+          if (command.isNotEmpty) {
+            await _askMeya(command);
+          } else {
+            await Future.delayed(const Duration(milliseconds: 400));
+            await _listenForCommand();
+          }
+        }
+      },
+    );
+  }
+
+  Future<void> _listenForCommand() async {
+    if (!mounted || !_wakeMode) return;
+    final available = await _speech.initialize();
+    if (!available) return;
+    setState(() => _listening = true);
+    await _speech.listen(
+      localeId: _language,
+      listenFor: const Duration(seconds: 30),
+      pauseFor: const Duration(seconds: 4),
+      onResult: (result) {
+        if (!mounted) return;
+        setState(() => _recognizedText = result.recognizedWords);
+        if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
+          _askMeya(result.recognizedWords.trim());
+        }
+      },
+    );
   }
 
   Future<void> _askMeya(String message) async {
@@ -228,11 +342,22 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
-              const Text(
-                'Wake word “Hey MEYA” will be added in a later Android background-service milestone.',
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _thinking ? null : _toggleWakeWord,
+                  icon: Icon(_wakeMode ? Icons.hearing_disabled : Icons.hearing),
+                  label: Text(_wakeMode ? 'Hey MEYA বন্ধ করুন' : 'Hey MEYA চালু করুন'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _wakeMode
+                    ? 'অ্যাপ খোলা রেখে “Hey MEYA” বলুন।'
+                    : 'Wake word চালু করতে বোতাম চাপুন।',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white54, fontSize: 12),
+                style: const TextStyle(color: Colors.white54, fontSize: 12),
               ),
             ],
           ),
