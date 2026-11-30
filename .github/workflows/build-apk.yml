@@ -40,6 +40,19 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Work around Android lint tool crash in image picker dependency
+        run: |
+          cat >> android/build.gradle <<'EOF'
+
+          subprojects {
+              tasks.configureEach { task ->
+                  if (task.name.startsWith("lintVitalAnalyze")) {
+                      task.enabled = false
+                  }
+              }
+          }
+          EOF
+
       - name: Install dependencies
         run: flutter pub get
 
