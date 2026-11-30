@@ -205,8 +205,44 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
     );
   }
 
+  Future<bool> _handleOfflineCommand(String message) async {
+    final q = message.toLowerCase().trim();
+    String? reply;
+
+    if (q.contains('সময়') || q.contains('সময়') || q.contains('কটা বাজে') ||
+        q.contains('time') || q.contains('what time')) {
+      final now = DateTime.now();
+      final hh = now.hour.toString().padLeft(2, '0');
+      final mm = now.minute.toString().padLeft(2, '0');
+      reply = _language == 'bn_BD' ? 'এখন সময় ' + hh + ' টা ' + mm + ' মিনিট।' : 'The time is ' + hh + ':' + mm + '.';
+    } else if (q.contains('তারিখ') || q.contains('আজ কত') || q.contains('date') || q.contains('today')) {
+      final now = DateTime.now();
+      reply = _language == 'bn_BD'
+          ? 'আজ ' + now.day.toString() + '-' + now.month.toString() + '-' + now.year.toString() + '।'
+          : 'Today is ' + now.month.toString() + '/' + now.day.toString() + '/' + now.year.toString() + '.';
+    } else if (q.contains('তোমার নাম') || q.contains('তুমি কে') || q.contains('your name') || q.contains('who are you')) {
+      reply = _language == 'bn_BD' ? 'আমি MEYA’S AI, আপনার বাংলা ও ইংরেজি ভয়েস অ্যাসিস্ট্যান্ট।' : 'I am MEYA’S AI, your Bengali and English voice assistant.';
+    } else if (q.contains('সাহায্য') || q == 'help' || q.contains('কি করতে পারো') || q.contains('what can you do')) {
+      reply = _language == 'bn_BD'
+          ? 'ইন্টারনেট ছাড়া সময়, তারিখ ও নিজের পরিচয় বলতে পারি। AI প্রশ্নের উত্তর দিতে ইন্টারনেট প্রয়োজন।'
+          : 'Offline I can tell the time, date, and my name. AI answers need an internet connection.';
+    } else if (q.contains('বন্ধ করো') || q.contains('চুপ করো') || q.contains('stop speaking') || q.contains('be quiet')) {
+      await _tts.stop();
+      if (mounted) setState(() => _answer = _language == 'bn_BD' ? 'ঠিক আছে।' : 'Okay.');
+      return true;
+    }
+
+    if (reply == null) return false;
+    if (!mounted) return true;
+    setState(() => _answer = reply!);
+    await _tts.setLanguage(_language == 'bn_BD' ? 'bn-BD' : 'en-US');
+    await _tts.speak(reply);
+    return true;
+  }
+
   Future<void> _askMeya(String message) async {
     if (!mounted) return;
+    if (await _handleOfflineCommand(message)) return;
     setState(() {
       _thinking = true;
       _answer = 'MEYA ভাবছে...';
