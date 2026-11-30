@@ -115,6 +115,7 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
           title: const Text('MEYA নোট'),
           content: SizedBox(
             width: double.maxFinite,
+            height: 360,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
