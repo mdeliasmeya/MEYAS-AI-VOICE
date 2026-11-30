@@ -46,6 +46,7 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
   final stt.SpeechToText _speech = stt.SpeechToText();
   final FlutterTts _tts = FlutterTts();
   final ImagePicker _imagePicker = ImagePicker();
+  final TextEditingController _messageController = TextEditingController();
   XFile? _selectedImage;
   String _mode = 'general';
   bool _listening = false;
@@ -56,6 +57,14 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
   String _answer = '';
   String _language = 'bn_BD';
   List<Map<String, String>> _conversationHistory = [];
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    _speech.stop();
+    _tts.stop();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -415,6 +424,14 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
     }
   }
 
+  Future<void> _sendTypedMessage() async {
+    final message = _messageController.text.trim();
+    if (message.isEmpty || _thinking) return;
+    _messageController.clear();
+    FocusScope.of(context).unfocus();
+    await _askMeya(message);
+  }
+
   Future<void> _speakSample() async {
     await _tts.setLanguage(_language == 'bn_BD' ? 'bn-BD' : 'en-US');
     await _tts.speak(
@@ -549,7 +566,25 @@ class _VoiceHomePageState extends State<VoiceHomePage> {
                 const SizedBox(height: 14),
                 _messageBox(_answer),
               ],
-              const SizedBox(height: 28),
+              const SizedBox(height: 18),
+              TextField(
+                controller: _messageController,
+                enabled: !_thinking,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _sendTypedMessage(),
+                minLines: 1,
+                maxLines: 4,
+                decoration: InputDecoration(
+                  hintText: 'এখানে লিখে MEYA-কে প্রশ্ন করুন',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    tooltip: 'পাঠান',
+                    onPressed: _thinking ? null : _sendTypedMessage,
+                    icon: const Icon(Icons.send_rounded),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
               Row(
                 children: [
                   Expanded(
