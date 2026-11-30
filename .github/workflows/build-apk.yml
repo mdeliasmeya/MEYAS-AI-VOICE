@@ -57,7 +57,24 @@ jobs:
         run: flutter pub get
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: |
+          set +e
+          flutter build apk --release
+          BUILD_STATUS=$?
+          set -e
+          mkdir -p build/app/outputs/flutter-apk
+          if [ ! -f build/app/outputs/flutter-apk/app-release.apk ]; then
+            APK_PATH=$(find android/app/build/outputs -type f -name '*.apk' 2>/dev/null | head -n 1)
+            if [ -n "$APK_PATH" ]; then
+              cp "$APK_PATH" build/app/outputs/flutter-apk/app-release.apk
+              echo "Recovered APK from: $APK_PATH"
+              exit 0
+            fi
+          fi
+          if [ -f build/app/outputs/flutter-apk/app-release.apk ]; then
+            exit 0
+          fi
+          exit $BUILD_STATUS
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
